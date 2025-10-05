@@ -1,0 +1,394 @@
+UML code:
+@startuml
+package model {
+  class Team {
+    -String id
+    -String name
+    -List<Player> players
+    -Standing standing
+    -List<DisciplinaryRecord> disciplinaryLog
+    +addPlayer(Player)
+    +removePlayer(String playerId)
+  }
+
+  class Player {
+    -String id
+    -String name
+    -Team team
+    -int yellowCards
+    -int redCards
+  }
+
+  class Fixture {
+    -String id
+    -Team home
+    -Team away
+    -LocalDateTime dateTime
+    -boolean played
+  }
+
+  class Match {
+    -String id
+    -Fixture fixture
+    -Result result
+    -List<DisciplinaryRecord> disciplinary
+    +playMatch(Result)
+  }
+
+  class Result {
+    -int homeScore
+    -int awayScore
+    -LocalDateTime recordedAt
+    +isDraw():boolean
+  }
+
+  class Standing {
+    -int matchesPlayed
+    -int wins
+    -int draws
+    -int losses
+    -int goalsFor
+    -int goalsAgainst
+    -int points
+    +updateWithResult(int scored, int conceded)
+  }
+
+  class DisciplinaryRecord {
+    -String id
+    -Player player
+    -Team team
+    -String type
+    -String description
+    -LocalDateTime date
+  }
+}
+
+package service {
+  class LeagueService {
+    -Map<String,Team> teams
+    -Map<String,Player> players
+    -Map<String,Fixture> fixtures
+    -Map<String,Match> matches
+    +addTeam(...)
+    +addPlayer(...)
+    +createFixture(...)
+    +recordMatch(...)
+    +viewStandings()
+    +viewDisciplinaryLog()
+  }
+}
+
+Team "1" -- "0..*" Player : has >
+Team "1" o-- "1" Standing
+Match "1" --> "1" Fixture
+Fixture "1" --> "1" Team : home
+Fixture "1" --> "1" Team : away
+Match "1" o-- "0..*" DisciplinaryRecord
+DisciplinaryRecord "*" --> "0..1" Player
+DisciplinaryRecord "*" --> "0..1" Team
+LeagueService ..> Team
+LeagueService ..> Player
+LeagueService ..> Fixture
+LeagueService ..> Match
+Result --> Match
+Standing ..> Result
+@enduml
+
+
+Java source code:
+
+import java.util.*;
+
+class Team {
+    String teamID;
+    String name;
+    int points = 0;
+    int goalDifference = 0;
+    List<Player> players = new ArrayList<>();
+
+    public Team(String teamID, String name) {
+        this.teamID = teamID;
+        this.name = name;
+    }
+
+    public void updateStats(int scored, int conceded) {
+        goalDifference += (scored - conceded);
+        if (scored > conceded) points += 3;
+        else if (scored == conceded) points += 1;
+    }
+}
+
+class Player {
+    String playerID;
+    String name;
+    Team team;
+
+    public Player(String playerID, String name, Team team) {
+        this.playerID = playerID;
+        this.name = name;
+        this.team = team;
+    }
+}
+
+class Fixture {
+    String fixtureID;
+    Team homeTeam;
+    Team awayTeam;
+
+    public Fixture(String fixtureID, Team home, Team away) {
+        this.fixtureID = fixtureID;
+        this.homeTeam = home;
+        this.awayTeam = away;
+    }
+}
+
+class Result {
+    Fixture fixture;
+    int homeScore;
+    int awayScore;
+
+    public Result(Fixture fixture, int homeScore, int awayScore) {
+        this.fixture = fixture;
+        this.homeScore = homeScore;
+        this.awayScore = awayScore;
+    }
+}
+
+class Match {
+    Fixture fixture;
+    Result result;
+
+    public Match(Fixture fixture) {
+        this.fixture = fixture;
+    }
+
+    public void recordResult(int homeScore, int awayScore) {
+        result = new Result(fixture, homeScore, awayScore);
+        fixture.homeTeam.updateStats(homeScore, awayScore);
+        fixture.awayTeam.updateStats(awayScore, homeScore);
+    }
+
+    public Result getResult() { return result; }
+}
+
+class Standing {
+    Team team;
+
+    public Standing(Team team) { this.team = team; }
+}
+
+class DisciplinaryRecord {
+    String recordID;
+    Player player;
+    String cardType;
+    String reason;
+
+    public DisciplinaryRecord(String recordID, Player player, String cardType, String reason) {
+        this.recordID = recordID;
+        this.player = player;
+        this.cardType = cardType;
+        this.reason = reason;
+    }
+}
+
+class LeagueService {
+    List<Team> teams = new ArrayList<>();
+    List<Player> players = new ArrayList<>();
+    List<Fixture> fixtures = new ArrayList<>();
+    List<Match> matches = new ArrayList<>();
+    List<DisciplinaryRecord> records = new ArrayList<>();
+
+    public void addTeam(String teamID, String name) {
+        teams.add(new Team(teamID, name));
+        System.out.println("Team added: " + name);
+    }
+
+    public void addPlayer(String playerID, String name, String teamID) {
+        Team team = getTeam(teamID);
+        if (team == null) {
+            System.out.println("Invalid Team ID!");
+            return;
+        }
+        Player p = new Player(playerID, name, team);
+        players.add(p);
+        team.players.add(p);
+        System.out.println("Player added: " + name + " (" + playerID + ") - " + team.name);
+    }
+
+    public Team getTeam(String teamID) {
+        for (Team t : teams) if (t.teamID.equals(teamID)) return t;
+        return null;
+    }
+
+    public Player getPlayer(String playerID) {
+        for (Player p : players) if (p.playerID.equals(playerID)) return p;
+        return null;
+    }
+
+    public void createFixture(String fixtureID, String homeID, String awayID) {
+        Team home = getTeam(homeID);
+        Team away = getTeam(awayID);
+        if (home == null || away == null) {
+            System.out.println("Invalid team IDs!");
+            return;
+        }
+        Fixture f = new Fixture(fixtureID, home, away);
+        fixtures.add(f);
+        matches.add(new Match(f));
+        System.out.println("Fixture created: " + fixtureID + ": " + home.name + " vs " + away.name);
+    }
+
+    public void recordResult(String fixtureID, int homeScore, int awayScore) {
+        Match m = null;
+        for (Match ma : matches)
+            if (ma.fixture.fixtureID.equals(fixtureID)) { m = ma; break; }
+        if (m == null) { System.out.println("Invalid Fixture ID!"); return; }
+        m.recordResult(homeScore, awayScore);
+        System.out.println("Result Recorded: " + m.fixture.homeTeam.name + " " + homeScore + " - " + awayScore + " " + m.fixture.awayTeam.name);
+    }
+
+    public void viewStandings() {
+        teams.sort((a,b)-> b.points != a.points ? b.points - a.points : b.goalDifference - a.goalDifference);
+        System.out.println("=== League Standings ===");
+        for (Team t : teams)
+            System.out.println(t.name + "     Pts:" + t.points + "  GD:" + t.goalDifference);
+    }
+
+    public void addDisciplinaryRecord(String recordID, String playerID, String cardType, String reason) {
+        Player p = getPlayer(playerID);
+        if (p == null) { System.out.println("Invalid Player ID!"); return; }
+        records.add(new DisciplinaryRecord(recordID, p, cardType, reason));
+        System.out.println("Record added: " + recordID + " | " + p.name + " - " + cardType + " : " + reason);
+    }
+
+    public void viewDisciplinaryLogs() {
+        System.out.println("=== Disciplinary Logs ===");
+        for (DisciplinaryRecord r : records)
+            System.out.println(r.recordID + " | " + r.player.name + " - " + r.cardType + " : " + r.reason);
+    }
+}
+
+import java.util.Scanner;
+
+public class MainApp {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        LeagueService league = new LeagueService();
+        int choice;
+
+        do {
+            System.out.println("\n=== Sports League Menu ===");
+            System.out.println("1. Add Team");
+            System.out.println("2. Add Player");
+            System.out.println("3. Create Fixture");
+            System.out.println("4. Record Match Result");
+            System.out.println("5. View Standings");
+            System.out.println("6. View Disciplinary Log");
+            System.out.println("7. Add Disciplinary Record");
+            System.out.println("8. Exit");
+            System.out.print("Enter choice: ");
+            choice = sc.nextInt();
+            sc.nextLine();
+
+            switch(choice) {
+                case 1:
+                    System.out.print("Enter Team ID: "); String tid = sc.nextLine();
+                    System.out.print("Enter Team Name: "); String tname = sc.nextLine();
+                    league.addTeam(tid, tname);
+                    break;
+                case 2:
+                    System.out.print("Enter Player ID: "); String pid = sc.nextLine();
+                    System.out.print("Enter Player Name: "); String pname = sc.nextLine();
+                    System.out.print("Enter Team ID: "); String teamId = sc.nextLine();
+                    league.addPlayer(pid, pname, teamId);
+                    break;
+                case 3:
+                    System.out.print("Enter Fixture ID: "); String fid = sc.nextLine();
+                    System.out.print("Enter Home Team ID: "); String home = sc.nextLine();
+                    System.out.print("Enter Away Team ID: "); String away = sc.nextLine();
+                    league.createFixture(fid, home, away);
+                    break;
+                case 4:
+                    System.out.print("Enter Fixture ID: "); String f = sc.nextLine();
+                    System.out.print("Enter Home Score: "); int hs = sc.nextInt();
+                    System.out.print("Enter Away Score: "); int as = sc.nextInt();
+                    sc.nextLine();
+                    league.recordResult(f, hs, as);
+                    break;
+                case 5:
+                    league.viewStandings();
+                    break;
+                case 6:
+                    league.viewDisciplinaryLogs();
+                    break;
+                case 7:
+                    System.out.print("Enter Record ID: "); String rid = sc.nextLine();
+                    System.out.print("Enter Player ID: "); String rpid = sc.nextLine();
+                    System.out.print("Enter Card Type: "); String card = sc.nextLine();
+                    System.out.print("Enter Reason: "); String reason = sc.nextLine();
+                    league.addDisciplinaryRecord(rid, rpid, card, reason);
+                    break;
+                case 8:
+                    System.out.println("Exiting...");
+                    break;
+                default:
+                    System.out.println("Invalid choice!");
+            }
+
+        } while(choice != 8);
+        sc.close();
+    }
+}
+
+OUTPUT:
+
+Enter choice: 1
+Enter Team ID: 358
+Enter Team Name: VJSQUAD
+Team added: VJSQUAD
+
+Enter choice: 2
+Enter Player ID: L358
+Enter Player Name: Vijayakrishnan R
+Enter Team ID: 358
+Player added: Vijayakrishnan R (L358) - VJSQUAD
+
+Enter choice: 2
+Enter Player ID: P02
+Enter Player Name: John
+Enter Team ID: 358
+Player added: John (P02) - VJSQUAD
+
+Enter choice: 1
+Enter Team ID: T01
+Enter Team Name: Eagles
+Team added: Eagles
+
+Enter choice: 3
+Enter Fixture ID: F01
+Enter Home Team ID: 358
+Enter Away Team ID: T01
+Fixture created: F01: VJSQUAD vs Eagles
+
+Enter choice: 4
+Enter Fixture ID: F01
+Enter Home Score: 3
+Enter Away Score: 2
+Result Recorded: VJSQUAD 3 - 2 Eagles
+
+Enter choice: 5
+=== League Standings ===
+VJSQUAD     Pts:3  GD:1
+Eagles      Pts:0  GD:-1
+
+Enter choice: 7
+Enter Record ID: R358
+Enter Player ID: L358
+Enter Card Type: Red
+Enter Reason: Foul
+Record added: R358 | Vijayakrishnan R - Red : Foul
+
+Enter choice: 6
+=== Disciplinary Logs ===
+R358 | Vijayakrishnan R - Red : Foul
+
